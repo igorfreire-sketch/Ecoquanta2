@@ -35,24 +35,6 @@ export interface DuplicateEmailGroup<T = unknown> {
   users: T[];
 }
 
-/**
- * Read-only duplicate detector for admin diagnostics. It does not alter the
- * existing auth snapshot or choose which account should survive.
- */
-export function findDuplicateCanonicalEmails<T extends { email?: unknown; id?: unknown }>(users: readonly T[]): DuplicateEmailGroup<T>[] {
-  const groups = new Map<string, T[]>();
-  users.forEach((user) => {
-    const key = canonicalizeEmail(user.email) || canonicalizeEmail(user.id);
-    if (!key) return;
-    const group = groups.get(key) || [];
-    group.push(user);
-    groups.set(key, group);
-  });
-  return Array.from(groups.entries())
-    .filter(([, group]) => group.length > 1)
-    .map(([canonicalEmail, group]) => ({ canonicalEmail, users: group }));
-}
-
 function trimOptional(value: unknown, maxLength: number): string | undefined {
   const text = String(value ?? '').trim();
   return text ? text.slice(0, maxLength) : undefined;

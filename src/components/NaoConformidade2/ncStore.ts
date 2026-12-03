@@ -232,18 +232,6 @@ export function reopenItemCorrection(record: Nc2Record, itemKey: string, observa
   }));
 }
 
-export function appendItemObservation(record: Nc2Record, itemKey: string, mensagem: string, autor: string): Nc2Record {
-  const texto = String(mensagem || '').trim();
-  if (!texto) return record;
-  return updateRecordItem(record, itemKey, (item) => ({
-    ...item,
-    observacoesHistorico: [
-      ...(item.observacoesHistorico || []),
-      { autor: autor || 'Usuário', mensagem: texto, dataHora: new Date().toISOString() },
-    ],
-  }));
-}
-
 export interface RecordStatus {
   key: 'sem_nc' | 'corrigido' | 'em_correcao' | 'pendente';
   label: string;

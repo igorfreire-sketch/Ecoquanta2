@@ -11,3 +11,6 @@ __pycache__/
 nãocommit/
 /relatorio
 *.rules
+
+*.log
+__pycache__/

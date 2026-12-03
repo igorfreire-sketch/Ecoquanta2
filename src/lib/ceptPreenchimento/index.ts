@@ -265,21 +265,6 @@ export function toCeptDeliveryComponent(input: NormalizedDeliveryComponentInput,
   };
 }
 
-/** Derivacao para UI: nenhuma alteracao de input pode escrever familia/alerta/% diretamente. */
-export function deriveDeliveryReadOnly(componentsInFamily: CeptComponent[], cutoffIso?: string): DeliveryReadOnlyDerivation {
-  const first = componentsInFamily[0];
-  const rollup = rollupFamilyStatus(componentsInFamily);
-  return {
-    family: {
-      family: first?.family || '',
-      familyLabel: first?.familyLabel || '',
-      components: componentsInFamily,
-      ...rollup,
-    },
-    alerts: computeAlerts(componentsInFamily, cutoffIso),
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Responsabilidade e LOD da Planilha1. A lista de marcos e imutavel, mas a
 // configuracao pode excluir marcos de uma linha (casos historicos 101/102) sem

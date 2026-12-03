@@ -1373,14 +1373,6 @@ export const buildActivitiesFromEap = (preloadedData: any, currentUser?: Ativida
     .sort(compareActivities);
 };
 
-export const selectActivitiesForDiscipline = (activities: EngineeringActivity[], discipline: string): EngineeringActivity[] => {
-  if (!String(discipline || '').trim()) return [];
-  return activities.filter((activity) => {
-    const disciplinas = activity.disciplinas?.length ? activity.disciplinas : splitDisciplinas(activity.disciplina);
-    return disciplinas.some((item) => disciplineMatchesSector(item, discipline));
-  });
-};
-
 const normalizeLegacyStatus = (value?: string): ProductionStatus => {
   switch (value) {
     case 'Entrada':

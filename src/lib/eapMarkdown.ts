@@ -20,10 +20,6 @@ export function parseEapMarkdown(markdown: string): string[][] {
   return parsed;
 }
 
-export function readEapMarkdown(markdown: string, os: string, osName: string): string[][] {
-  return scopeProjectRows(parseEapMarkdown(markdown), os, osName);
-}
-
 /** Associa os WBS locais do Project à OS escolhida antes da publicação. */
 export function scopeProjectRows(parsed: string[][], os: string, osName: string, predecessorsAreWbs = false): string[][] {
   if (!/^\d+\.\d+$/.test(os)) throw new Error('Informe um código de OS no formato contrato.OS, por exemplo 2.25.');

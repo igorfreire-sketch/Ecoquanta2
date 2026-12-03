@@ -652,47 +652,6 @@ export function mergePublishedRegistro(...sources: any[]) {
   return out;
 }
 
-export async function fetchGlobalDataFromFirebase(user?: AuthUserLike): Promise<GlobalData> {
-  if (!isFirebaseConfigured()) return {};
-
-  await ensureFirebaseAuth();
-  const dbRef = getDb();
-  const [registro, admin, cronograma, eap] = await Promise.all([
-    getAppDataDoc<any>(dbRef, 'registro'),
-    getAppDataDoc<any>(dbRef, 'admin'),
-    getAppDataDoc<any>(dbRef, 'cronograma'),
-    getAppDataDoc<any>(dbRef, 'eap'),
-  ]);
-
-  const registroData = mergePublishedRegistro(registro, eap?.registro);
-  const activitiesSnapshot = await getDocs(collection(dbRef, 'registroAtividades'));
-  const liveActivitiesList = activitiesSnapshot.docs.map(normalizeFirestoreRecord);
-  const activitiesList = liveActivitiesList.length > 0
-    ? liveActivitiesList
-    : Array.isArray(registroData.activitiesList)
-      ? registroData.activitiesList.map(normalizeFirestoreRecord)
-      : [];
-  const professionalsByDisciplina = mergeRegistroProfessionalsByDiscipline(registroData, admin);
-  const professionals = getProfessionalsForUser({ ...registroData, professionalsByDisciplina }, user || {}, admin);
-  const split = splitActivitiesForUser(activitiesList, user || {}, professionals);
-
-  const fullData: GlobalData = {
-    registro: {
-      ...registroData,
-      professionalsByDisciplina,
-      activitiesList,
-      activeActivities: split.activeActivities,
-      completedActivities: split.completedActivities,
-      professionals,
-    },
-    admin: admin || undefined,
-    cronograma: cronograma || undefined,
-    eap: eap || undefined,
-  };
-
-  return fullData;
-}
-
 const AUTH_PROFILE_FIELDS = [
   'id', 'nome', 'name', 'email', 'cargo', 'role', 'disciplina', 'disciplinas',
   'contrato', 'contract', 'alocacao', 'allocation', 'status', 'allowedTabs', 'abas',

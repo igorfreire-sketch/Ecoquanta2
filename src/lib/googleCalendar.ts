@@ -52,14 +52,6 @@ export async function listCalendarEvents(accessToken: string, inicio: Date, fim:
     });
 }
 
-// Compatibilidade com o seletor antigo de um dia.
-export function listTodayCalendarEvents(accessToken: string, at: Date = new Date()): Promise<CalendarEventOption[]> {
-  const inicioDoDia = new Date(at.getFullYear(), at.getMonth(), at.getDate());
-  const fimDoDia = new Date(inicioDoDia);
-  fimDoDia.setDate(fimDoDia.getDate() + 1);
-  return listCalendarEvents(accessToken, inicioDoDia, fimDoDia);
-}
-
 // Escreve (ou atualiza) uma linha de referencia a nota no campo description do evento -
 // pra quem abre o evento no Google Agenda ver que existe uma nota da EcoQuanta vinculada.
 export async function linkNoteToEvent(accessToken: string, calendarId: string, eventId: string, notaUrl: string): Promise<void> {

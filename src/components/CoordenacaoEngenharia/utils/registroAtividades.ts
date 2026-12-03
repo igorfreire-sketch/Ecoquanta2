@@ -140,36 +140,3 @@ export function extractParticipantAssignments(activity: any, maps: DisciplineMap
   return participants;
 }
 
-export function getRegistroContractOptions(registro: any) {
-  const sourceRegistro = registro?.eap?.data?.registro || registro?.eap?.registro || registro || {};
-  const fromRegistro = Array.isArray(sourceRegistro?.contracts) ? sourceRegistro.contracts : [];
-  const map = new Map<string, { codigo: string; nome: string }>();
-
-  fromRegistro.forEach((item: any) => {
-    const codigo = String(item?.codigo || item?.code || item?.id || '').trim();
-    const nome = String(item?.nome || item?.name || codigo).trim();
-    if (codigo && !map.has(codigo)) map.set(codigo, { codigo, nome });
-  });
-
-  return Array.from(map.values());
-}
-
-export function getRegistroOsOptions(registro: any, contrato: string) {
-  const target = normalizeText(contrato);
-  const map = new Map<string, string>();
-  const sourceRegistro = registro?.eap?.data?.registro || registro?.eap?.registro || registro || {};
-  const fromRegistro = Array.isArray(sourceRegistro?.osOptions) ? sourceRegistro.osOptions : [];
-
-  fromRegistro
-    .filter((item: any) => {
-      const contratoOs = String(item?.contratoCodigo || item?.contractCode || '').trim();
-      return isAllContract(contrato) || normalizeText(contratoOs) === target;
-    })
-    .forEach((item: any) => {
-      const codigo = String(item?.codigo || item?.code || item?.id || '').trim();
-      const nome = String(item?.nome || item?.name || codigo).trim();
-      if (codigo && !map.has(codigo)) map.set(codigo, nome);
-    });
-
-  return Array.from(map.entries()).map(([codigo, nome]) => ({ codigo, nome }));
-}

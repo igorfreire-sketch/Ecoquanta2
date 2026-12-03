@@ -160,11 +160,6 @@ export function getUserDisciplineList(user?: { disciplina?: string; disciplinas?
   return single ? [single] : [];
 }
 
-export function getUserPrimaryDiscipline(user?: { disciplina?: string; disciplinas?: string[] | string }) {
-  const list = getUserDisciplineList(user);
-  return list[0] || '';
-}
-
 // ---- Setores ----
 // A empresa ainda nao tem um time por disciplina, entao varias disciplinas respondem por um
 // setor so. Os FILTROS falam em setor; a disciplina fina continua gravada nos dados, pronta
@@ -269,11 +264,6 @@ export function disciplineMatchesSector(disciplina: string, setor: string) {
   return false;
 }
 
-export function buildDisciplineRecordsFromValues(values: any) {
-  const list = splitDisciplineValues(values);
-  return list.length > 0 ? list : [];
-}
-
 // Lista fixa de GRUPOS oficiais (setores agrupados + disciplinas "sem grupo", que viram
 // seu proprio grupo), na ordem de primeira aparicao em DEFAULT_DISCIPLINES. E o que os
 // seletores de cadastro vao usar quando os grupos virarem a disciplina oficial.
@@ -299,30 +289,3 @@ export const DEFAULT_DISCIPLINE_SETTINGS: DisciplineSettingRecord[] = getDiscipl
   showInCharts: true,
 }));
 
-// Auto-teste leve (sem framework): chame manualmente se mexer neste arquivo.
-export function _selfTestDisciplineGroups() {
-  console.assert(getDisciplineSector('ELET') === 'Elétrico', 'ELET deveria mapear pra Elétrico');
-  console.assert(getDisciplineSector('Elétrico') === 'Elétrico', 'nome de grupo deveria ser seu proprio setor');
-  console.assert(getDisciplineSector('VIAR') === 'Terraplanagem/Pavimentação', 'VIAR deveria mapear pra Terraplanagem/Pavimentação');
-  console.assert(getDisciplineSector('MEC') === 'Mecânica / Caldeiraria', 'MEC sem grupo deveria retornar o proprio nome');
-  console.assert(disciplineMatchesSector('ELET', 'Elétrico') === true, 'ELET deveria bater com o setor Elétrico');
-  const groups = getDisciplineGroups();
-  console.assert(groups[0] === 'Arquitetura', 'primeiro grupo deveria ser Arquitetura');
-  console.assert(groups.includes('Engenharia') && groups.includes('BI e Soluções Digitais'), 'deveria conter Engenharia e BISD');
-  console.assert(!groups.includes('Desenvolvimento') && !groups.includes('Multidisciplinar'), 'DEV/MULT saíram do catalogo oficial');
-  console.assert(!groups.includes('Gerenciamento'), 'Gerenciamento e oculto, nao deveria aparecer');
-  console.assert(groups.length === 22, `esperado 22 grupos oficiais, veio ${groups.length}`);
-  console.assert(
-    expandEngenhariaNaSelecao(['Engenharia']).includes('Hidrossanitário'),
-    'marcar Engenharia deveria trazer as filhas junto'
-  );
-  console.assert(
-    disciplineMatchesSector('ELET', 'Engenharia') === true,
-    'filtro Engenharia deveria pegar disciplina de setor filho (Elétrico)'
-  );
-  console.assert(
-    disciplineMatchesSector('ELET', 'Hidrossanitário') === false,
-    'filtro Hidrossanitário nao deveria pegar disciplina de outro setor filho (Elétrico)'
-  );
-  return true;
-}

@@ -22,6 +22,7 @@ import {
   where,
   writeBatch,
   type Firestore,
+  getDocFromServer,
 } from 'firebase/firestore';
 import { getUserDisciplineList } from './disciplineCatalog';
 import { mergeEapOs, type EapOsDocument } from './eapOsOverlay';
@@ -577,6 +578,16 @@ export async function fetchFirebaseAppData<T = any>(name: string): Promise<T | n
     console.error(`❌ Erro ao fetch appData/${name}:`, error);
     return null;
   }
+}
+
+// Leitura de SERVIDOR que lanca em qualquer erro (offline, permissao, chunk ausente). Usar antes de
+// qualquer gravacao que mescla com o remoto: null aqui significa "documento nao existe", nunca "falhou".
+export async function fetchFirebaseAppDataStrict<T = any>(name: string): Promise<T | null> {
+  if (!isFirebaseConfigured()) throw new Error('Firebase nao configurado.');
+  await ensureFirebaseAuth();
+  const dbRef = getDb();
+  await getDocFromServer(doc(dbRef, 'appData', name));
+  return getAppDataDoc<T>(dbRef, name, true);
 }
 
 // Le os chunks so do IndexedDB; qualquer chunk ausente => null e o chamador vai ao servidor.

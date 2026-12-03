@@ -142,6 +142,7 @@ import {
 import {
   fetchBootstrapDataFromFirebase,
   fetchFirebaseAppData,
+  fetchFirebaseAppDataStrict,
   fetchCronogramaDataFromFirebase,
   fetchEapDataFromFirebase,
   fetchFirebaseCollection,
@@ -157,6 +158,7 @@ import {
   signOutFirebase,
   setFirebaseDocument,
 } from './lib/firebaseDb';
+import { mergeItemsByKey } from './lib/adminMerge';
 
 const Atividades = React.lazy(() => import('./components/Atividades'));
 const ControleEngenharia = React.lazy(() => import('./components/CoordenacaoEngenharia'));
@@ -1175,6 +1177,9 @@ function hasObjectEntries(value: any) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0);
 }
 
+interface DeletedAdminItems { cargos: Set<string>; alocacoes: Set<string>; disciplineSettings: Set<string> }
+const emptyDeletedAdminItems = (): DeletedAdminItems => ({ cargos: new Set(), alocacoes: new Set(), disciplineSettings: new Set() });
+
 function mergeAdminStateWithRemote(
   draftState: AdminSnapshotState,
   existingAdmin: any,
@@ -1182,6 +1187,7 @@ function mergeAdminStateWithRemote(
   baseUsers: UserAccessRecord[],
   dirtyUserIds: readonly string[],
   deletedUserEmails: readonly string[],
+  deletedItems: DeletedAdminItems = emptyDeletedAdminItems(),
 ): AdminSnapshotState {
   const remoteAdminState = getAdminState({ admin: existingAdmin || {} });
   const remoteAuthUsers = getAuthUsersList(existingAuth);
@@ -1208,11 +1214,17 @@ function mergeAdminStateWithRemote(
 
   return {
     usuarios: mergedUsers,
+    // Uniao por item: edicao local vence, itens remotos que o local nao tem permanecem
+    // (outro admin pode ter criado), exceto os apagados localmente.
     disciplineSettings: draftHasField('disciplineSettings')
-      ? draftState.disciplineSettings
+      ? mergeItemsByKey(draftState.disciplineSettings, remoteAdminState.disciplineSettings, (item) => item.nome, deletedItems.disciplineSettings)
       : remoteAdminState.disciplineSettings,
-    cargos: draftHasField('cargos') ? draftState.cargos : remoteAdminState.cargos,
-    alocacoes: draftHasField('alocacoes') ? draftState.alocacoes : remoteAdminState.alocacoes,
+    cargos: draftHasField('cargos')
+      ? mergeItemsByKey(draftState.cargos, remoteAdminState.cargos, (item) => item, deletedItems.cargos)
+      : remoteAdminState.cargos,
+    alocacoes: draftHasField('alocacoes')
+      ? mergeItemsByKey(draftState.alocacoes, remoteAdminState.alocacoes, (item) => item, deletedItems.alocacoes)
+      : remoteAdminState.alocacoes,
     terceirizadas: draftHasField('terceirizadas') ? draftState.terceirizadas : remoteAdminState.terceirizadas,
     roleTabPermissions: draftHasObject('roleTabPermissions')
       ? draftState.roleTabPermissions
@@ -1784,6 +1796,7 @@ export default function App() {
   const adminDraftRef = React.useRef<AdminSnapshotState | null>(null);
   const adminUserBaselineRef = React.useRef<UserAccessRecord[]>([]);
   const deletedUserEmailsRef = React.useRef<Set<string>>(new Set());
+  const deletedAdminItemsRef = React.useRef<DeletedAdminItems>(emptyDeletedAdminItems());
   const databaseLinksComSeed = React.useMemo(() => withSeedDatabaseLinks(databaseLinks), [databaseLinks]);
 
   const loadFeedbackReports = useCallback(async () => {
@@ -2044,12 +2057,15 @@ export default function App() {
     const dirtyUserIdsForSave: string[] = Array.from(dirtyUserIdsRef.current);
     const deletedUserEmailsForSave: string[] = Array.from(deletedUserEmailsRef.current);
     const baseUsersForSave = adminUserBaselineRef.current;
+    // Leitura estrita: se o remoto e desconhecido o salvamento ABORTA (lanca) em vez de publicar
+    // secoes vazias por cima dos dados reais.
     const [existingAdmin, existingAuth] = isFirebaseConfigured()
       ? await Promise.all([
-          fetchFirebaseAppData<any>('admin'),
-          fetchFirebaseAppData<any>('auth'),
+          fetchFirebaseAppDataStrict<any>('admin'),
+          fetchFirebaseAppDataStrict<any>('auth'),
         ])
       : [null, null];
+    const deletedItemsForSave = deletedAdminItemsRef.current;
     const safeMergedState = mergeAdminStateWithRemote(
       draftState,
       existingAdmin,
@@ -2057,6 +2073,7 @@ export default function App() {
       baseUsersForSave,
       dirtyUserIdsForSave,
       deletedUserEmailsForSave,
+      deletedItemsForSave,
     );
     // Guard de admin destrutivo (EQ-13) so faz sentido quando a edicao realmente mexeu em
     // `usuarios` -- pre-cadastro e outros campos (cargos, disciplinas, links...) nunca tocam
@@ -2079,12 +2096,24 @@ export default function App() {
       state: safeMergedState,
       existingAuth,
       deletedUserEmails: deletedUserEmailsForSave,
+      // Mesmo merge, refeito contra o remoto FRESCO da transacao de escrita.
+      remerge: (remoteAdmin: any) => buildAdminFirebaseSnapshot(mergeAdminStateWithRemote(
+        draftState,
+        remoteAdmin,
+        existingAuth,
+        baseUsersForSave,
+        dirtyUserIdsForSave,
+        deletedUserEmailsForSave,
+        deletedItemsForSave,
+      )),
     };
   }, [buildAdminFirebaseSnapshot, currentUser, requestAdminConfirmation]);
 
-  const writeAdminSnapshotToFirebase = useCallback(async (snapshot: Record<string, any>) => {
-    if (!isFirebaseConfigured()) return;
-    await replaceFirebaseAppData('admin', snapshot);
+  // Transacao: o merge roda dentro do callback contra o remoto lido na propria transacao
+  // (sem janela de corrida). Retorna o snapshot realmente gravado.
+  const writeAdminSnapshotToFirebase = useCallback(async (snapshot: Record<string, any>, remerge?: (remoteAdmin: any) => Record<string, any>) => {
+    if (!isFirebaseConfigured()) return snapshot;
+    return mutateFirebaseAppData<Record<string, any>>('admin', (current) => remerge ? remerge(current) : snapshot);
   }, []);
 
   const syncAdminSnapshotToFirebase = useCallback(async (overrides?: Parameters<typeof buildAdminFirebaseSnapshot>[0]) => {
@@ -2092,14 +2121,14 @@ export default function App() {
       ...(adminDraftRef.current || getAdminSnapshotState()),
       ...(overrides || {}),
     };
-    const { snapshot } = await prepareAdminSnapshotForSave(draftState);
-    await writeAdminSnapshotToFirebase(snapshot);
-    return snapshot;
+    const { snapshot, remerge } = await prepareAdminSnapshotForSave(draftState);
+    return writeAdminSnapshotToFirebase(snapshot, remerge);
   }, [getAdminSnapshotState, prepareAdminSnapshotForSave, writeAdminSnapshotToFirebase]);
 
   const syncAuthSnapshotToFirebase = useCallback(async (overrideUsers?: UserAccessRecord[], existingAuthOverride?: any, deletedUserEmails: readonly string[] = []) => {
     if (!isFirebaseConfigured()) return;
-    const existingAuth = existingAuthOverride ?? await fetchFirebaseAppData<any>('auth');
+    // Estrito: leitura falha => lanca (nao publica auth a partir de null). null so se o doc nao existe.
+    const existingAuth = existingAuthOverride ?? await fetchFirebaseAppDataStrict<any>('auth');
     await replaceFirebaseAppData('auth', buildAuthFirebaseSnapshot(overrideUsers, existingAuth, deletedUserEmails));
   }, [buildAuthFirebaseSnapshot]);
 
@@ -2150,6 +2179,7 @@ export default function App() {
     dirtyUserIdsRef.current = new Set();
     setAdminHasPendingChanges(false);
     deletedUserEmailsRef.current = new Set();
+    deletedAdminItemsRef.current = emptyDeletedAdminItems();
   }, []);
 
   const loadCollaborationData = useCallback(async (user: AuthUser) => {
@@ -2400,6 +2430,7 @@ export default function App() {
           dirtyUserIdsRef.current = new Set();
           adminUserBaselineRef.current = [];
           deletedUserEmailsRef.current = new Set();
+    deletedAdminItemsRef.current = emptyDeletedAdminItems();
           setPendingTerceirizadas([]);
           setAdminHasPendingChanges(false);
           setIsSavingAdminChanges(false);
@@ -2537,14 +2568,15 @@ export default function App() {
       await ensureGoogleFirebaseAuth(currentUser.email);
       const draftState = adminDraftRef.current || getAdminSnapshotState();
       const {
-        snapshot: adminSnapshot,
+        snapshot: preparedSnapshot,
         state: safeDraftState,
         existingAuth,
         deletedUserEmails,
+        remerge,
       } = await prepareAdminSnapshotForSave(draftState);
       if (adminDraftVersionRef.current !== versionToSave) return false;
-      await Promise.all([
-        writeAdminSnapshotToFirebase(adminSnapshot),
+      const [adminSnapshot] = await Promise.all([
+        writeAdminSnapshotToFirebase(preparedSnapshot, remerge),
         syncAuthSnapshotToFirebase(safeDraftState.usuarios, existingAuth, deletedUserEmails),
       ]);
       syncAdminSnapshotToAppsScriptInBackground(adminSnapshot);
@@ -2578,6 +2610,7 @@ export default function App() {
         dirtyUserIdsRef.current = new Set();
         setAdminHasPendingChanges(false);
         deletedUserEmailsRef.current = new Set();
+    deletedAdminItemsRef.current = emptyDeletedAdminItems();
       }
       return true;
     } catch (error) {
@@ -3275,6 +3308,7 @@ export default function App() {
     dirtyUserIdsRef.current = new Set();
     adminUserBaselineRef.current = [];
     deletedUserEmailsRef.current = new Set();
+    deletedAdminItemsRef.current = emptyDeletedAdminItems();
     setPendingTerceirizadas([]);
     setAdminHasPendingChanges(false);
     setIsSavingAdminChanges(false);
@@ -3484,6 +3518,7 @@ export default function App() {
       ...draftState.preRegistrations.filter((item) => uses((item as any).disciplinas || item.disciplina)),
     ].length;
     if (impact > 0 && !window.confirm(`${impact} cadastro(s) continuam vinculados a "${value}" como legado. Remover apenas do catálogo?`)) return;
+    deletedAdminItemsRef.current.disciplineSettings.add(value);
     const nextDisciplineSettings = draftState.disciplineSettings.filter((item) => item.nome !== value);
     await saveConfigOptions(
       draftState.cargos,
@@ -3507,19 +3542,20 @@ export default function App() {
     const item = value.trim();
     if (!item) return;
     const draftState = adminDraftRef.current || getAdminSnapshotState();
+    deletedAdminItemsRef.current.cargos.delete(item);
+    const nextPermissions = {
+      ...draftState.roleTabPermissions,
+      [item]: draftState.roleTabPermissions[item] || [],
+    };
+    // Permissoes entram no rascunho ANTES; saveConfigOptions persiste tudo numa unica gravacao.
+    saveRoleTabPermissions(nextPermissions);
     await saveConfigOptions(
       Array.from(new Set([...draftState.cargos, item])),
       getDisciplineNamesFromSettings(draftState.disciplineSettings),
       draftState.alocacoes,
       draftState.disciplineSettings,
     );
-    const nextPermissions = {
-      ...draftState.roleTabPermissions,
-      [item]: draftState.roleTabPermissions[item] || [],
-    };
-    saveRoleTabPermissions(nextPermissions);
-    await persistAdminChanges({ silent: true });
-  }, [getAdminSnapshotState, persistAdminChanges, saveConfigOptions, saveRoleTabPermissions]);
+  }, [getAdminSnapshotState, saveConfigOptions, saveRoleTabPermissions]);
 
   const addAlocacao = useCallback(async (value: string) => {
     const item = value.trim();
@@ -3535,6 +3571,7 @@ export default function App() {
 
   const removeAlocacao = useCallback(async (value: string) => {
     const draftState = adminDraftRef.current || getAdminSnapshotState();
+    deletedAdminItemsRef.current.alocacoes.add(value);
     await saveConfigOptions(
       draftState.cargos,
       getDisciplineNamesFromSettings(draftState.disciplineSettings),
@@ -3547,6 +3584,7 @@ export default function App() {
     const draftState = adminDraftRef.current || getAdminSnapshotState();
     const nextPermissions = { ...draftState.roleTabPermissions };
     delete nextPermissions[value];
+    deletedAdminItemsRef.current.cargos.add(value);
     const nextCargos = draftState.cargos.filter((item) => item !== value);
     setCargos(nextCargos);
     setRoleTabPermissions(nextPermissions);
@@ -3826,7 +3864,8 @@ export default function App() {
     if (activeTab === 'controle') {
       return [
         { key: 'atividades', label: 'Atividades', icon: <LayoutGrid size={16} />, active: subTab === 'planejamento', onClick: () => setSubTab('planejamento') },
-        { key: 'curva-s', label: 'Curva S', icon: <TrendingUp size={16} />, active: subTab === 'curva-s', onClick: () => setSubTab('curva-s') },        { key: 'disciplinas', label: 'Notas', icon: <Layers size={16} />, active: subTab === 'disciplinas', onClick: () => setSubTab('disciplinas') },
+        { key: 'curva-s', label: 'Curva S', icon: <TrendingUp size={16} />, active: subTab === 'curva-s', onClick: () => setSubTab('curva-s') },
+        { key: 'disciplinas', label: 'Notas', icon: <Layers size={16} />, active: subTab === 'disciplinas', onClick: () => setSubTab('disciplinas') },
       ];
     }
 
